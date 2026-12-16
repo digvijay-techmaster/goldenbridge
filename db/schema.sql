@@ -147,7 +147,7 @@ CREATE TABLE verifications (
 -- RETURNS trigger: Tells PostgreSQL that this function is designed to work with triggers.
 -- AS $$: Marks the beginning of the function's instructions.
 
-CREATE FUNCTION forbid_change() RETURNS trigger AS $$
+CREATE FUNCTION forbid_change() RETURNS trigger AS $func$
 
 -- BEGIN: Marks the beginning of the instructions inside the function.
 BEGIN
@@ -164,7 +164,7 @@ END;
 
 -- $$: Marks the end of the function's code.
 -- LANGUAGE plpgsql: Specifies that the function is written in PostgreSQL's procedural language.
-$$ LANGUAGE plpgsql;
+$func$ LANGUAGE plpgsql;
 
 
 -- CREATE TRIGGER: Creates a trigger that automatically runs when a specified database operation occurs.
