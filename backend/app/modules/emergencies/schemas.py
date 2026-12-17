@@ -18,6 +18,8 @@ class EmergencyCreate(BaseModel):
 class HospitalMatch(BaseModel):
     hospital_id: int
     name: str
+    latitude: float
+    longitude: float
     distance_km: float
     trauma_level: int | None
     has_icu: bool

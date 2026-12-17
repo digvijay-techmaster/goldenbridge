@@ -7,9 +7,6 @@ DROP TABLE IF EXISTS verifications, request_events, donor_history, match_candida
     blood_requests, emergency_requests, donors, blood_inventory,
     case_requirements, hospital_capabilities, hospitals, users CASCADE;
 DROP FUNCTION IF EXISTS forbid_change() CASCADE;
---Delete the user-defined function named forbid_change() if exits
---in database,along with all database object that depends on that function 
---we delete it because because we want to removethe old version of function to avoid conflicts
 
 -- 1. users: everyone who logs in
 CREATE TABLE users (
@@ -22,7 +19,7 @@ CREATE TABLE users (
     created_at    timestamptz NOT NULL DEFAULT now(),
     is_synthetic  boolean NOT NULL DEFAULT false
 );
--- GENERATED ALWAYS AS IDENTITY  means automatically generate a unique value for this column whenever a new row is inserted into the table.
+
 -- 2. hospitals: where a patient can be taken
 CREATE TABLE hospitals (
     hospital_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -89,8 +86,6 @@ CREATE TABLE emergency_requests (
     created_at          timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX emergency_requests_location_gix ON emergency_requests USING GIST (location);
---Index is an additional data structure that helps the postgresql search for records efficiently
---we are creating indexing on emergency_requests table on location column using GIST (Generalized Search Tree) indexing method
 
 -- 8. blood_requests: the blood part of an emergency
 CREATE TABLE blood_requests (
@@ -142,54 +137,21 @@ CREATE TABLE verifications (
     verified_at      timestamptz NOT NULL DEFAULT now()
 );
 
--- CREATE FUNCTION: Creates a new function (a reusable set of instructions).
--- forbid_change(): Name of the function; it will be used to prevent changes.
--- RETURNS trigger: Tells PostgreSQL that this function is designed to work with triggers.
--- AS $$: Marks the beginning of the function's instructions.
-
-CREATE FUNCTION forbid_change() RETURNS trigger AS $func$
-
--- BEGIN: Marks the beginning of the instructions inside the function.
+-- "Append only" means rows can be added but never changed or deleted.
+CREATE FUNCTION forbid_change() RETURNS trigger AS $$
 BEGIN
-
-    -- RAISE: Tells PostgreSQL to generate a message or error.
-    -- EXCEPTION: Generates an error and stops the requested database operation.
-    -- '%': A placeholder that will be replaced with the table name.
-    -- is append-only: Means new records can be added, but existing records cannot be changed or deleted.
-    -- TG_TABLE_NAME: Automatically provides the name of the table on which the trigger is running.
     RAISE EXCEPTION '% is append-only: rows cannot be changed or deleted', TG_TABLE_NAME;
-
--- END: Marks the end of the function's instructions.
 END;
+$$ LANGUAGE plpgsql;
 
--- $$: Marks the end of the function's code.
--- LANGUAGE plpgsql: Specifies that the function is written in PostgreSQL's procedural language.
-$func$ LANGUAGE plpgsql;
+CREATE TRIGGER request_events_append_only BEFORE UPDATE OR DELETE ON request_events
+    FOR EACH ROW EXECUTE FUNCTION forbid_change();
+CREATE TRIGGER verifications_append_only BEFORE UPDATE OR DELETE ON verifications
+    FOR EACH ROW EXECUTE FUNCTION forbid_change();
 
-
--- CREATE TRIGGER: Creates a trigger that automatically runs when a specified database operation occurs.
--- request_events_append_only: Name given to this trigger.
--- BEFORE: Runs the trigger before the requested database operation.
--- UPDATE: Activates the trigger when someone tries to modify an existing record.
--- OR: Means either of the two specified operations can activate the trigger.
--- DELETE: Activates the trigger when someone tries to delete an existing record.
--- ON request_events: Attaches this trigger to the request_events table.
--- FOR EACH ROW: Runs the trigger separately for every record affected.
--- EXECUTE FUNCTION: Tells the trigger which function to run.
--- forbid_change(): Calls the function created above.
-
-CREATE TRIGGER request_events_append_only
-BEFORE UPDATE OR DELETE ON request_events
-FOR EACH ROW EXECUTE FUNCTION forbid_change();
-
-
--- CREATE TRIGGER: Creates another trigger.
--- verifications_append_only: Name given to the second trigger.
--- BEFORE UPDATE OR DELETE: Activates before someone modifies or deletes a record.
--- ON verifications: Attaches this trigger to the verifications table.
--- FOR EACH ROW: Runs separately for every affected record.
--- EXECUTE FUNCTION forbid_change(): Calls the same function to block the operation.
-
-CREATE TRIGGER verifications_append_only
-BEFORE UPDATE OR DELETE ON verifications
-FOR EACH ROW EXECUTE FUNCTION forbid_change();
+-- Phase 4: matching rules the database itself enforces
+-- A donor can wait in only ONE open line at a time (queued or notified).
+CREATE UNIQUE INDEX IF NOT EXISTS one_waiting_match_per_donor
+    ON match_candidates (donor_id) WHERE state IN ('queued', 'notified');
+-- Makes "show me the donors of this blood request" fast.
+CREATE INDEX IF NOT EXISTS match_candidates_request_idx ON match_candidates (blood_request_id);
