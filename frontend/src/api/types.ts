@@ -41,3 +41,36 @@ export type EmergencyStatus = {
   matched_hospital: string | null
   timeline: TimelineEvent[]
 }
+
+export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-'
+
+export type VerifyResult = { request_id: number; state: string }
+
+export type DonorCandidate = {
+  match_id: number
+  rank: string
+  state: string
+  donor_id: number
+  approx_distance_km: number
+  score?: number | null
+  expires_at?: string | null
+  donor_phone?: string | null
+}
+
+export type BloodRequest = {
+  blood_request_id: number
+  emergency_state: string
+  blood_request_state: string
+  blood_group: BloodGroup
+  units_needed: number
+  message: string
+  candidates: DonorCandidate[]
+}
+
+export type DonorResponseResult = {
+  match_id: number
+  state: string
+  message: string
+  hospital_name: string | null
+  hospital_phone: string | null
+}

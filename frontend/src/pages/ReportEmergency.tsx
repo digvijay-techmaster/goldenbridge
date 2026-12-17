@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, createEmergency, getCaseTypes } from '../api/client'
 import type { CaseType, EmergencyCreated } from '../api/types'
+import { LoadingState, RetryState } from '../components/Feedback'
 import HospitalMap from '../components/HospitalMap'
+import { isValidPhone, isValidLatitude, isValidLongitude } from '../utils/validation'
 
 const LABELS: Record<string, string> = {
   road_accident_major: 'Major road accident',
@@ -19,6 +21,7 @@ function newKey(): string {
 
 export default function ReportEmergency() {
   const [caseTypes, setCaseTypes] = useState<CaseType[]>([])
+  const [loadingCaseTypes, setLoadingCaseTypes] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [selected, setSelected] = useState('')
   const [lat, setLat] = useState('12.9756')
@@ -30,10 +33,20 @@ export default function ReportEmergency() {
   const [result, setResult] = useState<EmergencyCreated | null>(null)
   const keyRef = useRef<string>(newKey())
 
+  function loadCaseTypes() {
+    setLoadingCaseTypes(true)
+    setLoadError('')
+    getCaseTypes()
+      .then(setCaseTypes)
+      .catch(() => setLoadError('Could not load emergency types right now. Check your connection and try again.'))
+      .finally(() => setLoadingCaseTypes(false))
+  }
+
   useEffect(() => {
     getCaseTypes()
       .then(setCaseTypes)
-      .catch(() => setLoadError('Could not load the case types. Is the backend running?'))
+      .catch(() => setLoadError('Could not load emergency types right now. Check your connection and try again.'))
+      .finally(() => setLoadingCaseTypes(false))
   }, [])
 
   function fillMyLocation() {
@@ -61,8 +74,12 @@ export default function ReportEmergency() {
       setError('Please choose what happened.')
       return
     }
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      setError('Please check the location numbers.')
+    if (!isValidLatitude(latitude) || !isValidLongitude(longitude)) {
+      setError('Latitude must be between -90 and 90, and longitude between -180 and 180.')
+      return
+    }
+    if (contact.trim() && !isValidPhone(contact)) {
+      setError('Enter a valid optional contact number with 7–15 digits.')
       return
     }
     setBusy(true)
@@ -181,7 +198,17 @@ export default function ReportEmergency() {
 
       <section>
         <h2 className="mb-2 font-semibold">1. What happened?</h2>
-        {loadError && <p className="mb-2 rounded-xl bg-red-50 p-3 text-sm text-red-700">{loadError}</p>}
+        {loadingCaseTypes && <LoadingState message="Loading emergency types…" />}
+        {loadError && <RetryState message={loadError} onRetry={loadCaseTypes} busy={loadingCaseTypes} />}
+        {!loadingCaseTypes && !loadError && caseTypes.length === 0 && (
+          <div className="empty-state">
+            <h4>No emergency types are available</h4>
+            <p>Try again in a moment, or call 112 directly if someone is in immediate danger.</p>
+            <button type="button" className="feedback-retry" onClick={() => loadCaseTypes()}>
+              Reload emergency types
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           {caseTypes.map((c) => (
             <button
@@ -246,7 +273,7 @@ export default function ReportEmergency() {
         </label>
       </section>
 
-      {error && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
+      {error && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700" role="alert">{error}</p>}
 
       <button
         onClick={submit}

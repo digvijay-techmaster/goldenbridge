@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError, getStatus } from '../api/client'
 import type { EmergencyStatus } from '../api/types'
+import { LoadingState, RetryState } from '../components/Feedback'
 
 const STEPS: [string, string][] = [
   ['submitted', 'Submitted'],
@@ -32,10 +33,16 @@ export default function TrackCase() {
   const { token = '' } = useParams()
   const [status, setStatus] = useState<EmergencyStatus | null>(null)
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [reloadKey, setReloadKey] = useState(0)
+  const loadingRef = useRef(false)
 
   useEffect(() => {
     let alive = true
-    const load = () =>
+    const load = () => {
+      if (loadingRef.current) return
+      loadingRef.current = true
+      setLoading(true)
       getStatus(token)
         .then((s) => {
           if (alive) {
@@ -47,18 +54,24 @@ export default function TrackCase() {
           if (alive) {
             setError(
               e instanceof ApiError && e.status === 404
-                ? 'Tracking link not found.'
-                : 'Could not reach the server. Trying again...',
+                ? 'Tracking link not found. Check the link and try again.'
+                : 'We could not load this case right now. Check your connection and try again.',
             )
           }
         })
+        .finally(() => {
+          loadingRef.current = false
+          if (alive) setLoading(false)
+        })
+    }
     load()
     const id = setInterval(load, 5000) // live push (SSE) comes in a later phase
     return () => {
       alive = false
+      loadingRef.current = false
       clearInterval(id)
     }
-  }, [token])
+  }, [token, reloadKey])
 
   const current = status ? STEPS.findIndex(([key]) => key === status.state) : -1
   const problem = status?.state === 'rejected' || status?.state === 'escalated'
@@ -66,7 +79,17 @@ export default function TrackCase() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">Case status</h1>
-      {error && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
+      {loading && !status && <LoadingState message="Loading case status…" />}
+      {error && <RetryState message={error} onRetry={() => setReloadKey((key) => key + 1)} busy={loading} />}
+      {!loading && !status && !error && (
+        <div className="empty-state">
+          <h4>No case status is available</h4>
+          <p>Try loading the tracking link again, or return to the report page.</p>
+          <button type="button" className="feedback-retry" onClick={() => setReloadKey((key) => key + 1)}>
+            Reload case status
+          </button>
+        </div>
+      )}
 
       {status && (
         <>
